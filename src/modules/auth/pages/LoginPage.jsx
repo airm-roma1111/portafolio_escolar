@@ -16,25 +16,13 @@ export default function LoginPage() {
   });
 
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  async function handleGoogleLogin() {
-    console.log("handleGoogleLogin");
-    try {
-      setLoading(true);
-
-      const response = await getGoogleAuthUrl();
-
-      window.location.href = response.authUrl;
-    } catch (error) {
-      alert(error.message);
-      setLoading(false);
-    }
-  }
-
-  async function handleSubmit(e) {
-    e.preventDefault();
+  async function handleSubmit(event) {
+    event.preventDefault();
 
     setLoading(true);
+    setError("");
 
     try {
       const auth = await login(form);
@@ -45,15 +33,30 @@ export default function LoginPage() {
         user: profile,
         token: auth.accessToken,
         refreshToken: auth.refreshToken,
-        role: profile.roles?.includes("ADMINISTRATOR")
-          ? "ADMINISTRATOR"
-          : "INVITADO",
       });
 
       navigate("/");
     } catch (error) {
-      alert(error.message);
+      setError(error.message);
     } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setLoading(true);
+    setError("");
+
+    try {
+      const response = await getGoogleAuthUrl();
+
+      if (!response.authUrl) {
+        throw new Error("IAM no devolvió la URL de autenticación");
+      }
+
+      window.location.assign(response.authUrl);
+    } catch (error) {
+      setError(error.message);
       setLoading(false);
     }
   }
@@ -62,64 +65,66 @@ export default function LoginPage() {
     <main className="login-page">
       <div className="login-card">
         <div className="login-header">
-          <span className="login-badge">PORTAFOLIO ESCOLAR</span>
-
-          <h1>Iniciar Sesión</h1>
-
-          {/* <p>
-            Accede a tu espacio personalizado y visualiza contenido acorde a tus
-            permisos.
-          </p> */}
+          <h1>Portafolio Escolar</h1>
+          <p>Iniciar Sesión</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
           <div className="input-group">
-            <label>Correo Electrónico</label>
+            <label htmlFor="login-email">Correo Electrónico</label>
 
             <input
+              id="login-email"
               type="email"
-              placeholder="correo@ejemplo.com"
+              required
+              autoComplete="email"
               value={form.email}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  email: e.target.value,
-                })
+              onChange={(event) =>
+                setForm((prev) => ({
+                  ...prev,
+                  email: event.target.value,
+                }))
               }
             />
           </div>
 
           <div className="input-group">
-            <label>Contraseña</label>
+            <label htmlFor="login-password">Contraseña</label>
 
             <input
+              id="login-password"
               type="password"
-              placeholder="••••••••"
+              required
+              autoComplete="current-password"
               value={form.password}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  password: e.target.value,
-                })
+              onChange={(event) =>
+                setForm((prev) => ({
+                  ...prev,
+                  password: event.target.value,
+                }))
               }
             />
           </div>
 
-          <button className="login-submit-btn" disabled={loading} type="submit">
-            {loading ? "Validando credenciales..." : "🔐 Ingresar"}
+          {error && (
+            <p role="alert" className="login-error">
+              {error}
+            </p>
+          )}
+
+          <button className="login-submit-btn" type="submit" disabled={loading}>
+            {loading ? "Validando credenciales..." : "Ingresar"}
           </button>
 
           <button
             className="login-submit-btn"
-            disabled={loading}
             type="button"
+            disabled={loading}
             onClick={handleGoogleLogin}
           >
             Iniciar con Google
           </button>
         </form>
-
-        {/* <div className="login-footer">Sistema IAM + RBAC</div> */}
       </div>
     </main>
   );

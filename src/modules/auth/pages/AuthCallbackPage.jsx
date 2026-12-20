@@ -3,61 +3,54 @@ import { useNavigate } from "react-router-dom";
 
 import { getMyProfile, googleCallback } from "../authService";
 
-import { getMyMenu } from "../../../services/menu/menuService";
-
 import { useAuthStore } from "../../../services/auth/authStore";
 
 export default function AuthCallbackPage() {
   const navigate = useNavigate();
-
-  const setAuth = useAuthStore((state) => state.setAuth);
   const processedRef = useRef(false);
 
   useEffect(() => {
-    if (processedRef.current) {
-      return;
-    }
+    if (processedRef.current) return;
 
     processedRef.current = true;
-    const processLogin = async () => {
-      try {
-        const hash = window.location.hash.substring(1);
 
-        const params = new URLSearchParams(hash);
+    async function processLogin() {
+      try {
+        const params = new URLSearchParams(window.location.hash.substring(1));
 
         const accessToken = params.get("access_token");
 
+        // Evitar conservar el token OAuth en el historial.
+        window.history.replaceState(null, "", window.location.pathname);
+
         if (!accessToken) {
-          navigate("/login");
-          return;
+          throw new Error("Access token OAuth no disponible");
         }
 
         const auth = await googleCallback(accessToken);
 
         const profile = await getMyProfile(auth.accessToken);
-        console.log(JSON.stringify(profile, null, 2));
 
-        await getMyMenu(auth.accessToken);
-
-        setAuth({
+        useAuthStore.getState().setAuth({
           user: profile,
           token: auth.accessToken,
           refreshToken: auth.refreshToken,
-          role: profile.roles?.includes("ADMINISTRATOR")
-            ? "ADMINISTRATOR"
-            : "INVITADO",
         });
 
-        navigate("/");
+        navigate("/", { replace: true });
       } catch (error) {
-        console.error(error);
+        console.error("[GOOGLE CALLBACK]", error);
 
-        navigate("/login");
+        navigate("/login", { replace: true });
       }
-    };
+    }
 
     processLogin();
-  }, [navigate, setAuth]);
+  }, [navigate]);
 
-  return <div>Procesando autenticación con Google...</div>;
+  return (
+    <div className="auth-callback-page">
+      Procesando autenticación con Google...
+    </div>
+  );
 }

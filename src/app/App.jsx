@@ -1,67 +1,215 @@
+import { useEffect, useRef } from "react";
 import { RouterProvider } from "react-router-dom";
+
 import HackerBackground from "../components/particles/HackerBackground";
 import { router } from "../router";
 
-import { useEffect } from "react";
+import {
+  getMyProfile,
+  refreshToken as refreshAuthToken,
+} from "../modules/auth/authService";
 
-import { getMyProfile } from "../modules/auth/authService";
 import { useAuthStore } from "../services/auth/authStore";
-
-import { getMyMenu } from "../services/menu/menuService";
 import { useMenuStore } from "../services/menu/menuStore";
 
-export default function App() {
-  const setRole = useAuthStore((state) => state.setRole);
+import { getMyMenu } from "../services/menu/menuService";
 
-  const setMenus = useMenuStore((state) => state.setMenus);
+/**
+ * =====================================================
+ * APP - PORTAFOLIO ESCOLAR
+ * =====================================================
+ *
+ * Responsabilidades:
+ *
+ * - Detectar cambios de autenticación.
+ * - Validar sesiones existentes.
+ * - Renovar tokens expirados.
+ * - Recuperar perfil.
+ * - Recuperar navegación IAM.
+ * - Sincronizar Zustand.
+ *
+ * Endpoint de navegación:
+ * GET /navigation/my-menu
+ */
+
+export default function App() {
+  // =====================================================
+  // AUTH STORE
+  // =====================================================
 
   const token = useAuthStore((state) => state.token);
 
+  const refreshToken = useAuthStore((state) => state.refreshToken);
+
+  const sessionStatus = useAuthStore((state) => state.sessionStatus);
+
+  // =====================================================
+  // CONTROL DE SOLICITUDES
+  // =====================================================
+
+  const lastValidatedTokenRef = useRef(null);
+
+  // =====================================================
+  // BOOTSTRAP DE SESION Y NAVEGACION
+  // =====================================================
+
   useEffect(() => {
-    if (!token) {
-      setRole("VISITANTE");
-
-      setMenus([]);
-
-      return;
-    }
+    let active = true;
 
     async function bootstrap() {
-      try {
-        const profile = await getMyProfile(token);
+      const authStore = useAuthStore.getState();
+      const menuStore = useMenuStore.getState();
 
-        const roles = profile.roles ?? [];
+      // =================================================
+      // SIN SESION
+      // =================================================
 
-        if (roles.includes("ADMINISTRATOR")) {
-          setRole("ADMINISTRATOR");
-        } else if (roles.includes("COLLABORATOR")) {
-          setRole("COLLABORATOR");
-        } else if (roles.includes("GUEST")) {
-          setRole("GUEST");
-        } else {
-          setRole("VISITANTE");
+      if (!token && !refreshToken) {
+        lastValidatedTokenRef.current = null;
+
+        if (authStore.sessionStatus !== "unauthenticated") {
+          authStore.logout();
         }
 
-        const menu = await getMyMenu(token);
+        menuStore.clearMenus();
 
-        setMenus(menu);
+        return;
+      }
+
+      // =================================================
+      // EVITAR REVALIDACIONES INNECESARIAS
+      // =================================================
+
+      if (token && lastValidatedTokenRef.current === token) {
+        return;
+      }
+
+      // =================================================
+      // VALIDANDO SESION
+      // =================================================
+
+      authStore.setSessionStatus("checking");
+
+      menuStore.setMenuLoading();
+
+      let activeToken = token;
+
+      let activeRefreshToken = refreshToken;
+
+      try {
+        let profile;
+
+        // ===============================================
+        // OBTENER PERFIL
+        // ===============================================
+
+        try {
+          if (!activeToken) {
+            throw new Error("Access Token no disponible");
+          }
+
+          profile = await getMyProfile(activeToken);
+        } catch (error) {
+          // =============================================
+          // REFRESH TOKEN
+          // =============================================
+
+          if (!activeRefreshToken || (activeToken && error.status !== 401)) {
+            throw error;
+          }
+
+          const refreshed = await refreshAuthToken(activeRefreshToken);
+
+          activeToken = refreshed.accessToken ?? refreshed.token;
+
+          activeRefreshToken = refreshed.refreshToken ?? activeRefreshToken;
+
+          if (!activeToken) {
+            throw new Error("IAM no devolvió un Access Token válido");
+          }
+
+          profile = await getMyProfile(activeToken);
+        }
+
+        if (!active) {
+          return;
+        }
+
+        // ===============================================
+        // SINCRONIZAR AUTENTICACION
+        // ===============================================
+
+        lastValidatedTokenRef.current = activeToken;
+
+        const currentAuth = useAuthStore.getState();
+
+        const shouldUpdateAuth =
+          currentAuth.token !== activeToken ||
+          currentAuth.refreshToken !== activeRefreshToken ||
+          currentAuth.sessionStatus !== "authenticated";
+
+        if (shouldUpdateAuth) {
+          currentAuth.setAuth({
+            user: profile,
+            token: activeToken,
+            refreshToken: activeRefreshToken,
+          });
+        } else {
+          currentAuth.setUser(profile);
+        }
+
+        // ===============================================
+        // OBTENER MENUS IAM
+        // ===============================================
+
+        try {
+          const menus = await getMyMenu(activeToken);
+
+          if (!active) {
+            return;
+          }
+
+          useMenuStore.getState().setMenus(menus);
+        } catch (error) {
+          if (!active) {
+            return;
+          }
+
+          console.error("[PORTFOLIO MENU]", error);
+
+          useMenuStore.getState().setMenuError(error);
+        }
       } catch (error) {
-        console.error(error);
+        if (!active) {
+          return;
+        }
 
-        setRole("VISITANTE");
+        console.error("[PORTFOLIO SESSION]", error);
 
-        setMenus([]);
+        lastValidatedTokenRef.current = null;
+
+        useAuthStore.getState().logout();
+
+        useMenuStore.getState().clearMenus();
       }
     }
 
     bootstrap();
-  }, [token, setRole, setMenus]);
+
+    return () => {
+      active = false;
+    };
+  }, [token, refreshToken]);
+
+  // =====================================================
+  // RENDER
+  // =====================================================
 
   return (
     <>
       <RouterProvider router={router} />
+
       <HackerBackground />
-      {/* <HomePage /> */}
     </>
   );
 }

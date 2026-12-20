@@ -6,22 +6,28 @@ export const useAuthStore = create(
     (set) => ({
       user: null,
       token: null,
-      isAuthenticated: false,
-      role: "VISITANTE",
       refreshToken: null,
 
-      setAuth: ({ user, token, refreshToken, role }) =>
+      isAuthenticated: false,
+      sessionStatus: "checking",
+
+      setAuth: ({ user, token, refreshToken }) =>
         set({
           user,
           token,
           refreshToken,
-          role,
           isAuthenticated: true,
+          sessionStatus: "authenticated",
         }),
 
-      setRole: (role) =>
+      setUser: (user) =>
         set({
-          role,
+          user,
+        }),
+
+      setSessionStatus: (sessionStatus) =>
+        set({
+          sessionStatus,
         }),
 
       logout: () =>
@@ -29,12 +35,25 @@ export const useAuthStore = create(
           user: null,
           token: null,
           refreshToken: null,
-          role: "VISITANTE",
           isAuthenticated: false,
+          sessionStatus: "unauthenticated",
         }),
     }),
     {
       name: "portfolio-auth",
+
+      partialize: ({ user, token, refreshToken }) => ({
+        user,
+        token,
+        refreshToken,
+      }),
+
+      merge: (persisted, current) => ({
+        ...current,
+        ...persisted,
+        isAuthenticated: false,
+        sessionStatus: "checking",
+      }),
     },
   ),
 );
